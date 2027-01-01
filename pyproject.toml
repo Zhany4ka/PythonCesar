@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caesar-cipher-toolkit"
+dynamic = ["version"]
+description = "Caesar cipher with alphabet-aware encryption, frequency analysis, and a CLI."
+readme = "README.md"
+requires-python = ">=3.9"
+keywords = ["caesar", "cipher", "cryptography", "frequency-analysis"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Security :: Cryptography",
+]
+dependencies = []
+
+[project.scripts]
+caesar = "caesar.cli:main"
+
+[tool.setuptools]
+packages = ["caesar"]
+
+[tool.setuptools.dynamic]
+version = {attr = "caesar.__version__"}
+
+[tool.setuptools.package-data]
+caesar = ["py.typed"]
