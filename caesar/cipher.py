@@ -36,17 +36,31 @@ class CaesarCipher:
         new_char = self.alphabet[(index + shift) % self.n]
         return new_char.lower() if ch.islower() else new_char
 
-    def encrypt(self, message: str, shift: int) -> str:
-        """Encrypt *message* by moving every letter *shift* positions forward."""
+    def transform(self, message: str, shift: int) -> str:
+        """Move every letter of *message* *shift* positions forward.
+
+        A negative shift moves letters backwards. The shift is reduced modulo
+        the alphabet size, so any integer is accepted.
+        """
         self._validate_message(message)
         self._validate_shift(shift)
         return "".join(self._transform_char(ch, shift) for ch in message)
 
+    def encrypt(self, message: str, shift: int) -> str:
+        """Encrypt *message* by moving every letter *shift* positions forward."""
+        return self.transform(message, shift)
+
     def decrypt(self, message: str, shift: int) -> str:
         """Decrypt *message* by moving every letter *shift* positions back."""
-        self._validate_message(message)
-        self._validate_shift(shift)
-        return "".join(self._transform_char(ch, -shift) for ch in message)
+        return self.transform(message, -shift)
+
+    def encode(self, message: str, shift: int) -> str:
+        """Alias for :meth:`encrypt`."""
+        return self.encrypt(message, shift)
+
+    def decode(self, message: str, shift: int) -> str:
+        """Alias for :meth:`decrypt`."""
+        return self.decrypt(message, shift)
 
     def brute_force(self, cipher: str) -> list[tuple[int, str]]:
         """Return ``(shift, candidate)`` for every possible shift."""
