@@ -32,6 +32,13 @@ def _language(value: str) -> str:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def _alphabet(value: str) -> str:
+    try:
+        return CaesarCipher(alphabet=value).alphabet
+    except (TypeError, ValueError) as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def _positive_int(value: str) -> int:
     try:
         number = int(value)
@@ -43,13 +50,23 @@ def _positive_int(value: str) -> int:
 
 
 def _add_common_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
+    languages = parser.add_mutually_exclusive_group()
+    languages.add_argument(
         "-l",
         "--lang",
         default="RU",
         type=_language,
         metavar="LANG",
         help="Alphabet language: RU, EN, or EU (EN and EU are aliases). Default: RU.",
+    )
+    languages.add_argument(
+        "--alphabet",
+        type=_alphabet,
+        metavar="LETTERS",
+        help=(
+            "Use a custom alphabet instead of --lang: at least two unique letters, "
+            "for example ABCDEF."
+        ),
     )
     parser.add_argument(
         "--json",
@@ -163,6 +180,22 @@ def _read_stdin(stdin: TextIO) -> str:
     return stdin.read()
 
 
+def _cipher_for(args: argparse.Namespace) -> CaesarCipher:
+    """Build the cipher selected by ``--lang`` or ``--alphabet``."""
+    if args.alphabet is not None:
+        cipher = CaesarCipher(alphabet=args.alphabet)
+        args.lang = cipher.lang
+        return cipher
+    return CaesarCipher(args.lang)
+
+
+def _with_custom_alphabet(payload: dict, cipher: CaesarCipher) -> dict:
+    """Record the alphabet in a JSON payload when it is not a built-in language."""
+    if cipher.lang == "CUSTOM":
+        payload["alphabet"] = cipher.alphabet
+    return payload
+
+
 def _read_text(args: argparse.Namespace, stdin: TextIO) -> str:
     if args.input_file is not None and args.text is not None:
         raise CliError("--input cannot be combined with positional TEXT", 2)
@@ -239,7 +272,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     text = _read_text(args, stdin)
-    cipher = CaesarCipher(args.lang)
+    cipher = _cipher_for(args)
     if args.command == "brute":
         ranked = rank_candidates(cipher, text)
         if args.best is None:
@@ -247,14 +280,17 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         else:
             ordered = ranked[: args.best]
         if args.json:
-            payload = {
-                "command": "brute",
-                "language": args.lang,
-                "candidates": [
-                    {"shift": shift, "score": score, "text": candidate}
-                    for shift, candidate, score in ordered
-                ],
-            }
+            payload = _with_custom_alphabet(
+                {
+                    "command": "brute",
+                    "language": args.lang,
+                    "candidates": [
+                        {"shift": shift, "score": score, "text": candidate}
+                        for shift, candidate, score in ordered
+                    ],
+                },
+                cipher,
+            )
             _write_output(
                 json.dumps(payload, ensure_ascii=False) + "\n",
                 args.output_file,
@@ -270,13 +306,16 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     if args.command == "detect":
         shift, plaintext, score = rank_candidates(cipher, text)[0]
         if args.json:
-            payload = {
-                "command": "detect",
-                "language": args.lang,
-                "shift": shift,
-                "score": score,
-                "text": plaintext,
-            }
+            payload = _with_custom_alphabet(
+                {
+                    "command": "detect",
+                    "language": args.lang,
+                    "shift": shift,
+                    "score": score,
+                    "text": plaintext,
+                },
+                cipher,
+            )
             _write_output(
                 json.dumps(payload, ensure_ascii=False) + "\n",
                 args.output_file,
@@ -293,12 +332,15 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         result = cipher.decrypt(text, args.shift)
 
     if args.json:
-        payload = {
-            "command": args.command,
-            "language": args.lang,
-            "shift": args.shift % cipher.n,
-            "text": result,
-        }
+        payload = _with_custom_alphabet(
+            {
+                "command": args.command,
+                "language": args.lang,
+                "shift": args.shift % cipher.n,
+                "text": result,
+            },
+            cipher,
+        )
         _write_output(
             json.dumps(payload, ensure_ascii=False) + "\n", args.output_file, stdout
         )
