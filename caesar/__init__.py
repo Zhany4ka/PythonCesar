@@ -15,9 +15,12 @@ from .scoring import (
     ENGLISH_FREQUENCIES,
     RUSSIAN_FREQUENCIES,
     chi_squared,
+    best_shift,
     default_frequencies,
+    detect,
     letter_counts,
     letter_frequencies,
+    rank_candidates,
 )
 
 __version__ = "1.0.0"
@@ -33,13 +36,16 @@ __all__ = [
     "RUSSIAN_FREQUENCIES",
     "CaesarCipher",
     "__version__",
+    "best_shift",
     "chi_squared",
     "default_frequencies",
     "decrypt",
+    "detect",
     "encrypt",
     "letter_counts",
     "letter_frequencies",
     "normalize_language",
+    "rank_candidates",
     "resolve_alphabet",
     "rot13",
 ]
