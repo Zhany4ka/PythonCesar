@@ -1,0 +1,168 @@
+"""Frequency analysis helpers for ranking Caesar cipher candidates."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from .alphabets import ALPHABET_EN, ALPHABET_RU, ALPHABETS, LANGUAGE_ALIASES
+from .cipher import CaesarCipher
+
+#: Letter frequencies in percent for English (sums to about 100).
+ENGLISH_FREQUENCIES: dict[str, float] = {
+    "A": 8.17, "B": 1.49, "C": 2.78, "D": 4.25, "E": 12.70, "F": 2.23,
+    "G": 2.02, "H": 6.09, "I": 6.97, "J": 0.15, "K": 0.77, "L": 4.03,
+    "M": 2.41, "N": 6.75, "O": 7.51, "P": 1.93, "Q": 0.10, "R": 5.99,
+    "S": 6.33, "T": 9.06, "U": 2.76, "V": 0.98, "W": 2.36, "X": 0.15,
+    "Y": 1.97, "Z": 0.07,
+}
+
+#: Letter frequencies in percent for Russian (sums to about 100).
+RUSSIAN_FREQUENCIES: dict[str, float] = {
+    "А": 8.01, "Б": 1.59, "В": 4.54, "Г": 1.70, "Д": 2.98, "Е": 8.45,
+    "Ё": 0.04, "Ж": 0.94, "З": 1.65, "И": 7.35, "Й": 1.21, "К": 3.49,
+    "Л": 4.40, "М": 3.21, "Н": 6.70, "О": 10.97, "П": 2.81, "Р": 4.73,
+    "С": 5.47, "Т": 6.26, "У": 2.62, "Ф": 0.26, "Х": 0.97, "Ц": 0.48,
+    "Ч": 1.44, "Ш": 0.73, "Щ": 0.36, "Ъ": 0.04, "Ы": 1.90, "Ь": 1.74,
+    "Э": 0.32, "Ю": 0.64, "Я": 2.01,
+}
+
+FREQUENCIES_BY_ALPHABET: dict[str, dict[str, float]] = {
+    ALPHABET_EN: ENGLISH_FREQUENCIES,
+    ALPHABET_RU: RUSSIAN_FREQUENCIES,
+}
+
+
+def _require_text(text: str) -> None:
+    if not isinstance(text, str):
+        raise TypeError(f"text must be a string, got {type(text).__name__}")
+
+
+def _require_alphabet(alphabet: str) -> str:
+    if not isinstance(alphabet, str):
+        raise TypeError(f"alphabet must be a string, got {type(alphabet).__name__}")
+    if not alphabet:
+        raise ValueError("alphabet must not be empty")
+    return alphabet.upper()
+
+
+def letter_counts(text: str, alphabet: str) -> dict[str, int]:
+    """Count letters of *alphabet* in *text*, ignoring case.
+
+    Characters outside the alphabet are not counted.
+    """
+    _require_text(text)
+    alphabet = _require_alphabet(alphabet)
+    counts = {letter: 0 for letter in alphabet}
+    for ch in text.upper():
+        if ch in counts:
+            counts[ch] += 1
+    return counts
+
+
+def letter_frequencies(text: str, alphabet: str) -> dict[str, float]:
+    """Return observed letter frequencies in percent for *alphabet*.
+
+    Returns zero for every letter when *text* contains no letters from the
+    alphabet.
+    """
+    counts = letter_counts(text, alphabet)
+    total = sum(counts.values())
+    if total == 0:
+        return {letter: 0.0 for letter in alphabet}
+    return {letter: count * 100.0 / total for letter, count in counts.items()}
+
+
+def default_frequencies(alphabet: str) -> dict[str, float] | None:
+    """Return reference frequencies for a known alphabet or language key."""
+    key = _require_alphabet(alphabet)
+    if key in FREQUENCIES_BY_ALPHABET:
+        return FREQUENCIES_BY_ALPHABET[key]
+    language = LANGUAGE_ALIASES.get(key)
+    if language is not None:
+        return FREQUENCIES_BY_ALPHABET.get(ALPHABETS[language])
+    return None
+
+
+def chi_squared(
+    text: str,
+    alphabet: str,
+    expected: Mapping[str, float] | None = None,
+) -> float:
+    """Measure how well *text* fits the expected letter distribution.
+
+    Lower values mean a better fit. If *expected* is omitted, reference
+    frequencies are used for the English and Russian alphabets and a uniform
+    distribution for any other alphabet. Expected weights need not sum to
+    100; they are normalized internally. Text with no letters of the alphabet
+    scores ``0.0``.
+    """
+    _require_text(text)
+    alphabet = _require_alphabet(alphabet)
+    counts = letter_counts(text, alphabet)
+    total = sum(counts.values())
+    if total == 0:
+        return 0.0
+
+    weights = expected if expected is not None else default_frequencies(alphabet)
+    if weights is None:
+        weights = {letter: 1.0 for letter in alphabet}
+    if not isinstance(weights, Mapping):
+        raise TypeError("expected must be a mapping of letters to weights")
+
+    numeric = {}
+    for letter in alphabet:
+        value = float(weights.get(letter, 0.0))
+        if value < 0:
+            raise ValueError("expected weights must not be negative")
+        numeric[letter] = value
+    weight_sum = sum(numeric.values())
+    if weight_sum <= 0:
+        raise ValueError("expected frequencies must assign weight to the alphabet")
+
+    score = 0.0
+    for letter in alphabet:
+        weight = numeric[letter]
+        if weight == 0:
+            continue
+        expected_count = total * weight / weight_sum
+        difference = counts[letter] - expected_count
+        score += difference * difference / expected_count
+    return score
+
+
+def rank_candidates(
+    cipher: CaesarCipher,
+    text: str,
+    expected: Mapping[str, float] | None = None,
+) -> list[tuple[int, str, float]]:
+    """Rank every decryption of *text* by fit, best candidate first.
+
+    Returns ``(shift, plaintext, chi_squared_score)`` tuples. Ties keep the
+    ascending shift order because the sort is stable.
+    """
+    scored = [
+        (shift, candidate, chi_squared(candidate, cipher.alphabet, expected))
+        for shift, candidate in cipher.brute_force(text)
+    ]
+    scored.sort(key=lambda item: item[2])
+    return scored
+
+
+def best_shift(
+    cipher: CaesarCipher,
+    text: str,
+    expected: Mapping[str, float] | None = None,
+) -> int:
+    """Return the shift of the most likely decryption of *text*."""
+    return rank_candidates(cipher, text, expected)[0][0]
+
+
+def detect(
+    text: str,
+    lang: str = "RU",
+    expected: Mapping[str, float] | None = None,
+) -> tuple[int, str]:
+    """Guess the shift of *text* and return ``(shift, plaintext)``."""
+    cipher = CaesarCipher(lang)
+    shift, plaintext, _ = rank_candidates(cipher, text, expected)[0]
+    return shift, plaintext
