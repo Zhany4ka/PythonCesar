@@ -32,6 +32,16 @@ def _language(value: str) -> str:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError("value must be at least 1")
+    return number
+
+
 def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-l",
@@ -112,6 +122,13 @@ def build_parser() -> argparse.ArgumentParser:
         "text",
         nargs="?",
         help="Ciphertext to analyze; omit it or pass '-' to read standard input.",
+    )
+    brute.add_argument(
+        "-n",
+        "--best",
+        type=_positive_int,
+        metavar="N",
+        help="Only show the N most likely candidates, ordered by frequency-analysis score.",
     )
     _add_common_options(brute)
 
@@ -195,7 +212,10 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     cipher = CaesarCipher(args.lang)
     if args.command == "brute":
         ranked = rank_candidates(cipher, text)
-        ordered = sorted(ranked, key=lambda item: item[0])
+        if args.best is None:
+            ordered = sorted(ranked, key=lambda item: item[0])
+        else:
+            ordered = ranked[: args.best]
         if args.json:
             payload = {
                 "command": "brute",
