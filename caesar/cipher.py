@@ -17,6 +17,7 @@ class CaesarCipher:
         self.lang = normalize_language(lang)
         self.alphabet = ALPHABETS[self.lang]
         self.n = len(self.alphabet)
+        self._index = {letter: index for index, letter in enumerate(self.alphabet)}
 
     @staticmethod
     def _validate_message(message: str) -> None:
@@ -29,14 +30,10 @@ class CaesarCipher:
             raise TypeError(f"shift must be an integer, got {type(shift).__name__}")
 
     def _transform_char(self, ch: str, shift: int) -> str:
-        if not ch.isalpha():
+        index = self._index.get(ch.upper())
+        if index is None:
             return ch
-        up = ch.upper()
-        if up not in self.alphabet:
-            return ch
-        idx = self.alphabet.index(up)
-        new_idx = (idx + shift) % self.n
-        new_char = self.alphabet[new_idx]
+        new_char = self.alphabet[(index + shift) % self.n]
         return new_char.lower() if ch.islower() else new_char
 
     def encrypt(self, message: str, shift: int) -> str:
