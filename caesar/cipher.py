@@ -18,6 +18,16 @@ class CaesarCipher:
         self.alphabet = ALPHABETS[self.lang]
         self.n = len(self.alphabet)
 
+    @staticmethod
+    def _validate_message(message: str) -> None:
+        if not isinstance(message, str):
+            raise TypeError(f"message must be a string, got {type(message).__name__}")
+
+    @staticmethod
+    def _validate_shift(shift: int) -> None:
+        if isinstance(shift, bool) or not isinstance(shift, int):
+            raise TypeError(f"shift must be an integer, got {type(shift).__name__}")
+
     def _transform_char(self, ch: str, shift: int) -> str:
         if not ch.isalpha():
             return ch
@@ -31,12 +41,17 @@ class CaesarCipher:
 
     def encrypt(self, message: str, shift: int) -> str:
         """Encrypt *message* by moving every letter *shift* positions forward."""
+        self._validate_message(message)
+        self._validate_shift(shift)
         return "".join(self._transform_char(ch, shift) for ch in message)
 
     def decrypt(self, message: str, shift: int) -> str:
         """Decrypt *message* by moving every letter *shift* positions back."""
+        self._validate_message(message)
+        self._validate_shift(shift)
         return "".join(self._transform_char(ch, -shift) for ch in message)
 
     def brute_force(self, cipher: str) -> list[tuple[int, str]]:
         """Return ``(shift, candidate)`` for every possible shift."""
+        self._validate_message(cipher)
         return [(s, self.decrypt(cipher, s)) for s in range(self.n)]
