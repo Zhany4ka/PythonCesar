@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
-from .alphabets import normalize_language
+from .alphabets import ALPHABETS, LANGUAGE_ALIASES, normalize_language
 from .cipher import CaesarCipher
 from .scoring import rank_candidates
 
@@ -142,6 +142,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_options(detect)
 
+    alphabets = subparsers.add_parser(
+        "alphabets", help="List supported alphabets and language aliases."
+    )
+    alphabets.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit a JSON object instead of plain text.",
+    )
+
     return parser
 
 
@@ -208,6 +217,27 @@ def _write_output(text: str, output_file: str | None, stdout: TextIO) -> None:
 
 
 def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
+    if args.command == "alphabets":
+        if args.json:
+            payload = {
+                "languages": dict(ALPHABETS),
+                "aliases": dict(LANGUAGE_ALIASES),
+            }
+            output = json.dumps(payload, ensure_ascii=False) + "\n"
+        else:
+            lines = [
+                f"{name}: {alphabet}" for name, alphabet in ALPHABETS.items()
+            ]
+            aliases = ", ".join(
+                f"{alias} -> {canonical}"
+                for alias, canonical in LANGUAGE_ALIASES.items()
+            )
+            lines.append(f"aliases: {aliases}")
+            output = "\n".join(lines) + "\n"
+        stdout.write(output)
+        stdout.flush()
+        return 0
+
     text = _read_text(args, stdin)
     cipher = CaesarCipher(args.lang)
     if args.command == "brute":
