@@ -570,6 +570,25 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     return 0
 
 
+def _redirect_stdout_to_devnull() -> None:
+    """Send the process standard output to the null device.
+
+    This is the recommended way to finish after a broken pipe: the
+    interpreter flushes ``sys.stdout`` again at shutdown, and without the
+    redirect that final flush would print an ignored ``BrokenPipeError``.
+    """
+    try:
+        null_fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    try:
+        os.dup2(null_fd, sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        pass
+    finally:
+        os.close(null_fd)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -597,6 +616,12 @@ def main(
 
     try:
         return _dispatch(args, stdin, stdout)
+    except BrokenPipeError:
+        # A closed reading end (for example ``caesar brute ... | head``) is a
+        # normal way for a consumer to stop reading, not a failure.
+        if stdout is sys.stdout:
+            _redirect_stdout_to_devnull()
+        return 0
     except CliError as error:
         stderr.write(f"error: {error}\n")
         stderr.flush()
