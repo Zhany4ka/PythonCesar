@@ -14,7 +14,13 @@ from typing import TextIO
 from . import __version__
 from .alphabets import ALPHABETS, LANGUAGE_ALIASES, normalize_language
 from .cipher import CaesarCipher
-from .scoring import rank_candidates
+from .scoring import (
+    chi_squared,
+    index_of_coincidence,
+    letter_counts,
+    letter_frequencies,
+    rank_candidates,
+)
 
 
 class CliError(Exception):
@@ -167,6 +173,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_options(detect)
 
+    analyze = subparsers.add_parser(
+        "analyze",
+        help="Show letter statistics and the most likely shift for a text.",
+    )
+    analyze.add_argument(
+        "text",
+        nargs="?",
+        help="Text to analyze; omit it or pass '-' to read standard input.",
+    )
+    _add_common_options(analyze)
+
     alphabets = subparsers.add_parser(
         "alphabets", help="List supported alphabets and language aliases."
     )
@@ -309,6 +326,47 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     cipher = _cipher_for(args)
+    if args.command == "analyze":
+        counts = letter_counts(text, cipher.alphabet)
+        frequencies = letter_frequencies(text, cipher.alphabet)
+        letters = sum(counts.values())
+        coincidence = index_of_coincidence(text, cipher.alphabet)
+        score = chi_squared(text, cipher.alphabet)
+        shift, _, best_score = rank_candidates(cipher, text)[0]
+        if args.json:
+            payload = {
+                "command": "analyze",
+                "language": args.lang,
+                "alphabet": cipher.alphabet,
+                "letters": letters,
+                "counts": counts,
+                "frequencies": frequencies,
+                "index_of_coincidence": coincidence,
+                "chi_squared": score,
+                "best_shift": shift,
+                "best_score": best_score,
+            }
+            _write_output(
+                json.dumps(payload, ensure_ascii=False) + "\n",
+                args.output_file,
+                stdout,
+            )
+        else:
+            lines = [
+                f"alphabet: {cipher.alphabet}",
+                f"language: {args.lang}",
+                f"letters: {letters}",
+                f"index of coincidence: {coincidence:.4f}",
+                f"chi-squared: {score:.3f}",
+                f"best shift: {shift}",
+            ]
+            lines.extend(
+                f"{letter}: {counts[letter]} ({frequencies[letter]:.2f}%)"
+                for letter in cipher.alphabet
+            )
+            _write_output("\n".join(lines) + "\n", args.output_file, stdout)
+        return 0
+
     if args.command == "brute":
         ranked = rank_candidates(cipher, text)
         if args.best is None:
