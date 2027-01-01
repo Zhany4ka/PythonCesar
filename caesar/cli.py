@@ -49,7 +49,7 @@ def _positive_int(value: str) -> int:
     return number
 
 
-def _add_common_options(parser: argparse.ArgumentParser) -> None:
+def _add_language_options(parser: argparse.ArgumentParser) -> None:
     languages = parser.add_mutually_exclusive_group()
     languages.add_argument(
         "-l",
@@ -68,6 +68,9 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
             "for example ABCDEF."
         ),
     )
+
+
+def _add_io_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--json",
         action="store_true",
@@ -87,6 +90,11 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="Write the result to FILE instead of standard output. Use - for standard output.",
     )
+
+
+def _add_common_options(parser: argparse.ArgumentParser) -> None:
+    _add_language_options(parser)
+    _add_io_options(parser)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,6 +175,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Emit a JSON object instead of plain text.",
     )
+
+    rot13 = subparsers.add_parser(
+        "rot13", help="Apply ROT13 to Latin letters; other characters are unchanged."
+    )
+    rot13.add_argument(
+        "text",
+        nargs="?",
+        help="Text to process; omit it or pass '-' to read standard input.",
+    )
+    _add_io_options(rot13)
 
     return parser
 
@@ -272,6 +290,24 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     text = _read_text(args, stdin)
+    if args.command == "rot13":
+        result = CaesarCipher("EU").encrypt(text, 13)
+        if args.json:
+            payload = {
+                "command": "rot13",
+                "language": "EU",
+                "shift": 13,
+                "text": result,
+            }
+            _write_output(
+                json.dumps(payload, ensure_ascii=False) + "\n",
+                args.output_file,
+                stdout,
+            )
+        else:
+            _write_output(result, args.output_file, stdout)
+        return 0
+
     cipher = _cipher_for(args)
     if args.command == "brute":
         ranked = rank_candidates(cipher, text)
