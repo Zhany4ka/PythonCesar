@@ -622,6 +622,13 @@ def main(
         if stdout is sys.stdout:
             _redirect_stdout_to_devnull()
         return 0
+    except KeyboardInterrupt:
+        try:
+            stderr.write("error: interrupted\n")
+            stderr.flush()
+        except (OSError, ValueError):
+            pass
+        return 130
     except CliError as error:
         stderr.write(f"error: {error}\n")
         stderr.flush()

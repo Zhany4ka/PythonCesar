@@ -6,6 +6,19 @@ from pathlib import Path
 from caesar.cli import main
 
 
+class InterruptingStdin(io.StringIO):
+    def read(self, *args, **kwargs):
+        raise KeyboardInterrupt
+
+
+class InterruptingStream(io.StringIO):
+    def write(self, *args, **kwargs):
+        raise KeyboardInterrupt
+
+    def flush(self, *args, **kwargs):
+        raise KeyboardInterrupt
+
+
 class BrokenPipeStream(io.StringIO):
     """A text stream whose reader has already gone away."""
 
@@ -63,6 +76,46 @@ class BrokenPipeTests(unittest.TestCase):
             stdout=BrokenPipeStream(),
         )
         self.assertEqual((code, err), (0, ""))
+
+
+class KeyboardInterruptTests(unittest.TestCase):
+    def test_interrupt_while_reading_stdin_returns_130(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        code = main(
+            ["encrypt", "--shift", "3", "--lang", "en"],
+            stdin=InterruptingStdin(),
+            stdout=stdout,
+            stderr=stderr,
+        )
+        self.assertEqual(code, 130)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), "error: interrupted\n")
+
+    def test_interrupt_while_writing_stdout_returns_130(self):
+        stderr = io.StringIO()
+        code = main(
+            ["encrypt", "HELLO", "--shift", "3", "--lang", "en"],
+            stdin=io.StringIO(""),
+            stdout=InterruptingStream(),
+            stderr=stderr,
+        )
+        self.assertEqual(code, 130)
+        self.assertEqual(stderr.getvalue(), "error: interrupted\n")
+
+    def test_interrupt_while_reading_leaves_no_output_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "out.txt"
+            stderr = io.StringIO()
+            code = main(
+                ["encrypt", "--shift", "3", "--lang", "en", "--output", str(target)],
+                stdin=InterruptingStdin(),
+                stdout=io.StringIO(),
+                stderr=stderr,
+            )
+            self.assertEqual(code, 130)
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 if __name__ == "__main__":
