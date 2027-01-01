@@ -130,6 +130,23 @@ def chi_squared(
     return score
 
 
+def index_of_coincidence(text: str, alphabet: str) -> float:
+    """Return the index of coincidence of the letters of *alphabet* in *text*.
+
+    The index of coincidence is the probability that two randomly chosen
+    letters of the text are equal:
+    ``sum(f * (f - 1)) / (N * (N - 1))``. It is ``0.0`` when fewer than two
+    alphabet letters are present. Natural English or Russian text is close to
+    0.06-0.07, while text with a uniform letter distribution is lower.
+    """
+    counts = letter_counts(text, alphabet)
+    total = sum(counts.values())
+    if total < 2:
+        return 0.0
+    pairs = sum(count * (count - 1) for count in counts.values())
+    return pairs / (total * (total - 1))
+
+
 def rank_candidates(
     cipher: CaesarCipher,
     text: str,
