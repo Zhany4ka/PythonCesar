@@ -137,13 +137,27 @@ def build_parser() -> argparse.ArgumentParser:
             nargs="?",
             help="Text to process; omit it or pass '-' to read standard input.",
         )
-        command.add_argument(
-            "-s",
-            "--shift",
-            type=int,
-            required=True,
-            help="Shift amount; any integer, reduced modulo the alphabet size.",
-        )
+        if name == "encrypt":
+            command.add_argument(
+                "-s",
+                "--shift",
+                type=int,
+                required=True,
+                help="Shift amount; any integer, reduced modulo the alphabet size.",
+            )
+        else:
+            shift = command.add_mutually_exclusive_group()
+            shift.add_argument(
+                "-s",
+                "--shift",
+                type=int,
+                help="Shift amount; any integer, reduced modulo the alphabet size.",
+            )
+            shift.add_argument(
+                "--auto",
+                action="store_true",
+                help="Recover the shift with frequency analysis instead of --shift.",
+            )
         _add_common_options(command)
 
     brute = subparsers.add_parser(
@@ -306,6 +320,9 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         stdout.flush()
         return 0
 
+    if args.command == "decrypt" and args.shift is None and not args.auto:
+        raise CliError("decrypt requires --shift or --auto", 2)
+
     text = _read_text(args, stdin)
     if args.command == "rot13":
         result = CaesarCipher("EU").encrypt(text, 13)
@@ -365,6 +382,29 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
                 for letter in cipher.alphabet
             )
             _write_output("\n".join(lines) + "\n", args.output_file, stdout)
+        return 0
+
+    if args.command == "decrypt" and args.auto:
+        shift, result, score = rank_candidates(cipher, text)[0]
+        if args.json:
+            payload = _with_custom_alphabet(
+                {
+                    "command": "decrypt",
+                    "language": args.lang,
+                    "shift": shift,
+                    "score": score,
+                    "auto": True,
+                    "text": result,
+                },
+                cipher,
+            )
+            _write_output(
+                json.dumps(payload, ensure_ascii=False) + "\n",
+                args.output_file,
+                stdout,
+            )
+        else:
+            _write_output(result, args.output_file, stdout)
         return 0
 
     if args.command == "brute":
