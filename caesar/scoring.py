@@ -92,6 +92,48 @@ def default_frequencies(alphabet: str) -> dict[str, float] | None:
     return None
 
 
+def _resolve_weights(
+    alphabet: str,
+    expected: Mapping[str, float] | None,
+) -> tuple[dict[str, float], float]:
+    """Normalize *expected* into one non-negative weight per alphabet letter."""
+    weights = expected if expected is not None else default_frequencies(alphabet)
+    if weights is None:
+        weights = {letter: 1.0 for letter in alphabet}
+    if not isinstance(weights, Mapping):
+        raise TypeError("expected must be a mapping of letters to weights")
+
+    numeric = {}
+    for letter in alphabet:
+        value = float(weights.get(letter, 0.0))
+        if value < 0:
+            raise ValueError("expected weights must not be negative")
+        numeric[letter] = value
+    weight_sum = sum(numeric.values())
+    if weight_sum <= 0:
+        raise ValueError("expected frequencies must assign weight to the alphabet")
+    return numeric, weight_sum
+
+
+def _chi_squared_from_counts(
+    counts: Mapping[str, int],
+    total: int,
+    alphabet: str,
+    numeric: Mapping[str, float],
+    weight_sum: float,
+) -> float:
+    """Score letter *counts* against the pre-normalized weight table."""
+    score = 0.0
+    for letter in alphabet:
+        weight = numeric[letter]
+        if weight == 0:
+            continue
+        expected_count = total * weight / weight_sum
+        difference = counts[letter] - expected_count
+        score += difference * difference / expected_count
+    return score
+
+
 def chi_squared(
     text: str,
     alphabet: str,
@@ -112,31 +154,8 @@ def chi_squared(
     if total == 0:
         return 0.0
 
-    weights = expected if expected is not None else default_frequencies(alphabet)
-    if weights is None:
-        weights = {letter: 1.0 for letter in alphabet}
-    if not isinstance(weights, Mapping):
-        raise TypeError("expected must be a mapping of letters to weights")
-
-    numeric = {}
-    for letter in alphabet:
-        value = float(weights.get(letter, 0.0))
-        if value < 0:
-            raise ValueError("expected weights must not be negative")
-        numeric[letter] = value
-    weight_sum = sum(numeric.values())
-    if weight_sum <= 0:
-        raise ValueError("expected frequencies must assign weight to the alphabet")
-
-    score = 0.0
-    for letter in alphabet:
-        weight = numeric[letter]
-        if weight == 0:
-            continue
-        expected_count = total * weight / weight_sum
-        difference = counts[letter] - expected_count
-        score += difference * difference / expected_count
-    return score
+    numeric, weight_sum = _resolve_weights(alphabet, expected)
+    return _chi_squared_from_counts(counts, total, alphabet, numeric, weight_sum)
 
 
 def index_of_coincidence(text: str, alphabet: str) -> float:
@@ -165,11 +184,38 @@ def rank_candidates(
 
     Returns ``(shift, plaintext, chi_squared_score)`` tuples. Ties keep the
     ascending shift order because the sort is stable.
+
+    The ciphertext is counted once; each shift is scored by rotating those
+    counts, which gives the same scores as calling :func:`chi_squared` on
+    every candidate without recounting the whole text for each shift.
     """
-    scored = [
-        (shift, candidate, chi_squared(candidate, cipher.alphabet, expected))
-        for shift, candidate in cipher.brute_force(text)
-    ]
+    alphabet = _require_alphabet(cipher.alphabet)
+    counts = letter_counts(text, alphabet)
+    total = sum(counts.values())
+    if total == 0:
+        # Match chi_squared(): without alphabet letters every shift scores 0.0
+        # and invalid expectations are not inspected.
+        scored = [
+            (shift, candidate, 0.0)
+            for shift, candidate in cipher.brute_force(text)
+        ]
+    else:
+        numeric, weight_sum = _resolve_weights(alphabet, expected)
+        size = len(alphabet)
+        ciphertext_counts = [counts[letter] for letter in alphabet]
+        scored = []
+        for shift, candidate in cipher.brute_force(text):
+            # Decrypting by *shift* moves the letter at index k to index
+            # (k - shift) % size, so the candidate count for index i is the
+            # ciphertext count at index (i + shift) % size.
+            rotated = {
+                letter: ciphertext_counts[(index + shift) % size]
+                for index, letter in enumerate(alphabet)
+            }
+            score = _chi_squared_from_counts(
+                rotated, total, alphabet, numeric, weight_sum
+            )
+            scored.append((shift, candidate, score))
     scored.sort(key=lambda item: item[2])
     return scored
 
