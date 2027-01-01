@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -103,6 +104,17 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     _add_io_options(parser)
 
 
+def _add_expected_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--expected",
+        metavar="FILE",
+        help=(
+            "Read expected letter weights from a JSON object mapping letters to "
+            "non-negative numbers; used to score and rank candidates."
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the argument parser used by :func:`main`."""
     parser = argparse.ArgumentParser(
@@ -158,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Recover the shift with frequency analysis instead of --shift.",
             )
+            _add_expected_option(command)
         _add_common_options(command)
 
     brute = subparsers.add_parser(
@@ -175,6 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="Only show the N most likely candidates, ordered by frequency-analysis score.",
     )
+    _add_expected_option(brute)
     _add_common_options(brute)
 
     detect = subparsers.add_parser(
@@ -185,6 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         help="Ciphertext to analyze; omit it or pass '-' to read standard input.",
     )
+    _add_expected_option(detect)
     _add_common_options(detect)
 
     analyze = subparsers.add_parser(
@@ -196,6 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         help="Text to analyze; omit it or pass '-' to read standard input.",
     )
+    _add_expected_option(analyze)
     _add_common_options(analyze)
 
     alphabets = subparsers.add_parser(
@@ -243,6 +259,66 @@ def _with_custom_alphabet(payload: dict, cipher: CaesarCipher) -> dict:
     if cipher.lang == "CUSTOM":
         payload["alphabet"] = cipher.alphabet
     return payload
+
+
+def _load_expected(path_text: str, cipher: CaesarCipher) -> dict[str, float]:
+    """Read and validate a JSON frequency table for *cipher*'s alphabet.
+
+    The file must contain a JSON object mapping single letters to finite,
+    non-negative weights. Keys are case-insensitive and must belong to the
+    cipher alphabet; weights do not need to sum to 100.
+    """
+    path = Path(path_text)
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise CliError(
+            f"cannot read expected frequencies {path_text!r}: {error.strerror or error}"
+        ) from None
+    try:
+        document = json.loads(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError as error:
+        raise CliError(
+            f"expected frequencies {path_text!r} is not valid UTF-8: {error}"
+        ) from None
+    except json.JSONDecodeError as error:
+        raise CliError(
+            f"expected frequencies {path_text!r} is not valid JSON: {error}"
+        ) from None
+    if not isinstance(document, dict):
+        raise CliError(
+            "expected frequencies must be a JSON object mapping letters to weights"
+        )
+    if not document:
+        raise CliError("expected frequencies must not be empty")
+
+    table: dict[str, float] = {}
+    for key, value in document.items():
+        if not isinstance(key, str) or len(key) != 1 or not key.isalpha():
+            raise CliError(f"expected frequencies key {key!r} must be a single letter")
+        letter = key.upper()
+        if letter not in cipher.alphabet:
+            raise CliError(
+                f"expected frequencies letter {key!r} is not part of the alphabet"
+            )
+        if letter in table:
+            raise CliError(f"expected frequencies repeat the letter {letter!r}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CliError(
+                f"expected frequencies weight for {key!r} must be a number"
+            )
+        weight = float(value)
+        if not math.isfinite(weight) or weight < 0:
+            raise CliError(
+                f"expected frequencies weight for {key!r} must be a finite "
+                "non-negative number"
+            )
+        table[letter] = weight
+    if sum(table.values()) <= 0:
+        raise CliError(
+            "expected frequencies must assign positive weight to at least one letter"
+        )
+    return table
 
 
 def _read_text(args: argparse.Namespace, stdin: TextIO) -> str:
@@ -322,6 +398,12 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
 
     if args.command == "decrypt" and args.shift is None and not args.auto:
         raise CliError("decrypt requires --shift or --auto", 2)
+    if (
+        args.command == "decrypt"
+        and args.expected is not None
+        and not args.auto
+    ):
+        raise CliError("--expected requires --auto for decrypt", 2)
 
     text = _read_text(args, stdin)
     if args.command == "rot13":
@@ -343,13 +425,18 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     cipher = _cipher_for(args)
+    expected = None
+    expected_path = getattr(args, "expected", None)
+    if expected_path is not None:
+        expected = _load_expected(expected_path, cipher)
+
     if args.command == "analyze":
         counts = letter_counts(text, cipher.alphabet)
         frequencies = letter_frequencies(text, cipher.alphabet)
         letters = sum(counts.values())
         coincidence = index_of_coincidence(text, cipher.alphabet)
-        score = chi_squared(text, cipher.alphabet)
-        shift, _, best_score = rank_candidates(cipher, text)[0]
+        score = chi_squared(text, cipher.alphabet, expected)
+        shift, _, best_score = rank_candidates(cipher, text, expected)[0]
         if args.json:
             payload = {
                 "command": "analyze",
@@ -385,7 +472,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     if args.command == "decrypt" and args.auto:
-        shift, result, score = rank_candidates(cipher, text)[0]
+        shift, result, score = rank_candidates(cipher, text, expected)[0]
         if args.json:
             payload = _with_custom_alphabet(
                 {
@@ -408,7 +495,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     if args.command == "brute":
-        ranked = rank_candidates(cipher, text)
+        ranked = rank_candidates(cipher, text, expected)
         if args.best is None:
             ordered = sorted(ranked, key=lambda item: item[0])
         else:
@@ -438,7 +525,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
         return 0
 
     if args.command == "detect":
-        shift, plaintext, score = rank_candidates(cipher, text)[0]
+        shift, plaintext, score = rank_candidates(cipher, text, expected)[0]
         if args.json:
             payload = _with_custom_alphabet(
                 {
