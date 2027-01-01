@@ -13,11 +13,33 @@ class CaesarCipher:
     be any integer; it is reduced modulo the alphabet size.
     """
 
-    def __init__(self, lang: str = "RU") -> None:
-        self.lang = normalize_language(lang)
-        self.alphabet = ALPHABETS[self.lang]
+    def __init__(self, lang: str = "RU", *, alphabet: str | None = None) -> None:
+        if alphabet is None:
+            self.lang = normalize_language(lang)
+            self.alphabet = ALPHABETS[self.lang]
+        else:
+            self.lang = "CUSTOM"
+            self.alphabet = self._validate_alphabet(alphabet)
         self.n = len(self.alphabet)
         self._index = {letter: index for index, letter in enumerate(self.alphabet)}
+
+    @staticmethod
+    def _validate_alphabet(alphabet: str) -> str:
+        if not isinstance(alphabet, str):
+            raise TypeError(f"alphabet must be a string, got {type(alphabet).__name__}")
+        normalized = alphabet.upper()
+        if len(normalized) < 2:
+            raise ValueError("alphabet must contain at least two letters")
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("alphabet must not contain duplicate letters")
+        if not all(ch.isalpha() for ch in normalized):
+            raise ValueError("alphabet must contain letters only")
+        return normalized
+
+    @classmethod
+    def from_alphabet(cls, alphabet: str) -> "CaesarCipher":
+        """Create a cipher that works over a custom *alphabet*."""
+        return cls(alphabet=alphabet)
 
     @staticmethod
     def _validate_message(message: str) -> None:
