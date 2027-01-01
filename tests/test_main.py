@@ -6,6 +6,20 @@ from pathlib import Path
 from unittest import mock
 
 import main as interactive
+from caesar import CaesarCipher
+
+ENGLISH_SAMPLE = (
+    "The old lighthouse keeper climbed the narrow stairs every evening and lit the lamp. "
+    "Ships passing near the rocky coast depended on that steady beam to find their way "
+    "safely into the harbour before the storm arrived."
+)
+
+RUSSIAN_SAMPLE = (
+    "Каждое утро старый мастер открывал маленькую лавку на углу площади. "
+    "Он чинил часы, которые приносили жители соседних домов, и любил "
+    "рассказывать истории о далёких городах и странах, где ему так и не "
+    "довелось побывать."
+)
 
 
 class ReadShiftTests(unittest.TestCase):
@@ -95,6 +109,31 @@ class InteractiveSessionTests(unittest.TestCase):
         code, output = self._run(["3", "EU", "KHOOR", "0"])
         self.assertEqual(code, 0)
         self.assertIn("Ключ= 3 -> HELLO", output)
+
+    def test_menu_lists_frequency_analysis(self):
+        code, output = self._run(["0"])
+        self.assertEqual(code, 0)
+        self.assertIn("Определить сдвиг", output)
+
+    def test_frequency_analysis_detects_english_shift(self):
+        ciphertext = CaesarCipher("EU").encrypt(ENGLISH_SAMPLE, 7)
+        code, output = self._run(["4", "EU", ciphertext, "0"])
+        self.assertEqual(code, 0)
+        self.assertIn("Определённый сдвиг: 7", output)
+        self.assertIn(f"Расшифровка: {ENGLISH_SAMPLE}", output)
+
+    def test_frequency_analysis_detects_russian_shift_by_default(self):
+        ciphertext = CaesarCipher("RU").encrypt(RUSSIAN_SAMPLE, 19)
+        code, output = self._run(["4", "", ciphertext, "0"])
+        self.assertEqual(code, 0)
+        self.assertIn("Определённый сдвиг: 19", output)
+        self.assertIn(f"Расшифровка: {RUSSIAN_SAMPLE}", output)
+
+    def test_invalid_language_for_analysis_returns_to_the_menu(self):
+        code, output = self._run(["4", "XX", "0"])
+        self.assertEqual(code, 0)
+        self.assertIn("Ошибка:", output)
+        self.assertNotIn("Определённый сдвиг:", output)
 
     def test_end_of_file_exits_cleanly(self):
         code, output = self._run([EOFError()])

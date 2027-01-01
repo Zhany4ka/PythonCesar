@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from caesar import CaesarCipher
+from caesar import CaesarCipher, rank_candidates
 
 MENU = (
     "Меню:",
     "  1 - Шифровать",
     "  2 - Дешифровать",
     "  3 - Перебор ключей (brute-force)",
+    "  4 - Определить сдвиг (частотный анализ)",
     "  0 - Выход",
 )
 
@@ -46,12 +47,19 @@ def run_interactive() -> int:
             if choice == "0":
                 print("Выход.")
                 return 0
-            if choice not in ("1", "2", "3"):
+            if choice not in ("1", "2", "3", "4"):
                 print("Неверный выбор, повторите.")
                 continue
 
             cipher = choose_cipher()
             if cipher is None:
+                continue
+
+            if choice == "4":
+                text = input("Введите шифротекст для анализа: ")
+                shift, plaintext, _ = rank_candidates(cipher, text)[0]
+                print(f"Определённый сдвиг: {shift}")
+                print(f"Расшифровка: {plaintext}")
                 continue
 
             if choice in ("1", "2"):
