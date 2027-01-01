@@ -1,54 +1,77 @@
+"""Interactive Russian-language menu for the Caesar cipher."""
 
-from caesar_cipher import CaesarCipher
+from __future__ import annotations
+
+from caesar import CaesarCipher
+
+MENU = (
+    "Меню:",
+    "  1 - Шифровать",
+    "  2 - Дешифровать",
+    "  3 - Перебор ключей (brute-force)",
+    "  0 - Выход",
+)
 
 
-def run_interactive():
-    print('=== Шифр Цезаря ===')
-    while True:
-        print('Меню:')
-        print('  1 - Шифровать')
-        print('  2 - Дешифровать')
-        print('  3 - Перебор ключей (brute-force)')
-        print('  0 - Выход')
-        choice = input('> ').strip()
-        if choice == '0':
-            print('Выход.')
-            break
-        if choice not in ('1', '2', '3'):
-            print('Неверный выбор, повторите.')
-            continue
+def choose_cipher() -> CaesarCipher | None:
+    """Ask for a language and return the matching cipher, or ``None``."""
+    lang = input("Выберите язык (RU/EU): ").strip().upper()
+    if not lang:
+        lang = "RU"
+    try:
+        return CaesarCipher(lang)
+    except ValueError as error:
+        print("Ошибка:", error)
+        return None
 
-        lang = input("Выберите язык (RU/EU): ").strip().upper()
-        try:
-            cipher = CaesarCipher(lang)
-        except ValueError as e:
-            print('Ошибка:', e)
-            continue
 
-        if choice in ('1', '2'):
-            text = input('Введите текст: ')
-            shift_input = input('Шаг (целое число): ').strip()
-            try:
-                shift = int(shift_input)
-            except ValueError:
-                print('Сдвиг должен быть целым числом.')
+def read_shift() -> int | None:
+    """Ask for an integer shift, or return ``None`` after reporting an error."""
+    shift_input = input("Шаг (целое число): ").strip()
+    try:
+        return int(shift_input)
+    except ValueError:
+        print("Сдвиг должен быть целым числом.")
+        return None
+
+
+def run_interactive() -> int:
+    """Run the menu until the user exits, end-of-file, or Ctrl+C."""
+    print("=== Шифр Цезаря ===")
+    try:
+        while True:
+            for line in MENU:
+                print(line)
+            choice = input("> ").strip()
+            if choice == "0":
+                print("Выход.")
+                return 0
+            if choice not in ("1", "2", "3"):
+                print("Неверный выбор, повторите.")
                 continue
 
-            if choice == '1':
-                out = cipher.encrypt(text, shift)
-                print('Шифротекст:', out)
+            cipher = choose_cipher()
+            if cipher is None:
+                continue
+
+            if choice in ("1", "2"):
+                text = input("Введите текст: ")
+                shift = read_shift()
+                if shift is None:
+                    continue
+                if choice == "1":
+                    print("Шифротекст:", cipher.encrypt(text, shift))
+                else:
+                    print("Дешифровка:", cipher.decrypt(text, shift))
             else:
-                out = cipher.decrypt(text, shift)
-                print('Дешифровка:', out)
-
-        else:
-            text = input('Введите шифротекст для перебора: ')
-            results = cipher.brute_force(text)
-            print('Возможные варианты:')
-            for s, candidate in results:
-                print(f'Ключ={s:2d} -> {candidate}')
+                text = input("Введите шифротекст для перебора: ")
+                print("Возможные варианты:")
+                for shift, candidate in cipher.brute_force(text):
+                    print(f"Ключ={shift:2d} -> {candidate}")
+    except (EOFError, KeyboardInterrupt):
+        print("\nВыход.")
+        return 0
 
 
-if __name__ == '__main__':
-    run_interactive()
-
+if __name__ == "__main__":
+    raise SystemExit(run_interactive())
