@@ -1,6 +1,7 @@
 import unittest
 
-from caesar import CaesarCipher
+from caesar import ALPHABET_EU, CaesarCipher
+from caesar.scoring import index_of_coincidence, letter_counts
 
 
 class LookalikeCharacterTests(unittest.TestCase):
@@ -71,6 +72,31 @@ class AlphabetLookupTests(unittest.TestCase):
         self.assertEqual(cipher.n, 3)
         self.assertEqual(cipher.encrypt("あい", 1), "いう")
         self.assertEqual(cipher.decrypt("いう", 1), "あい")
+
+
+class LookalikeCountingTests(unittest.TestCase):
+    def test_dotless_i_is_not_counted_as_english_i(self):
+        counts = letter_counts("Iiı", ALPHABET_EU)
+        self.assertEqual(counts["I"], 2)
+
+    def test_long_s_and_sharp_s_do_not_add_s_counts(self):
+        counts = letter_counts("Ssſß", ALPHABET_EU)
+        self.assertEqual(counts["S"], 2)
+
+    def test_statistics_are_unchanged_by_encryption(self):
+        cipher = CaesarCipher("EU")
+        message = "Iı Sſ ß ẞ straße"
+        before = letter_counts(message, cipher.alphabet)
+        after = letter_counts(cipher.encrypt(message, 5), cipher.alphabet)
+        self.assertEqual(sum(before.values()), sum(after.values()))
+        self.assertEqual(
+            index_of_coincidence(message, cipher.alphabet),
+            index_of_coincidence(cipher.encrypt(message, 5), cipher.alphabet),
+        )
+
+    def test_canonical_lowercase_letters_are_still_counted(self):
+        self.assertEqual(letter_counts("Hello, World!", ALPHABET_EU)["O"], 2)
+        self.assertEqual(letter_counts("Привет, мир!", "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ")["Р"], 2)
 
 
 if __name__ == "__main__":

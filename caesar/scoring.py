@@ -48,14 +48,23 @@ def _require_alphabet(alphabet: str) -> str:
 def letter_counts(text: str, alphabet: str) -> dict[str, int]:
     """Count letters of *alphabet* in *text*, ignoring case.
 
-    Characters outside the alphabet are not counted.
+    Only the alphabet's own upper- and lower-case forms are counted, matching
+    :class:`~caesar.cipher.CaesarCipher`: a character such as the dotless
+    ``ı`` or the sharp ``ß`` is not counted as ``I`` or as two ``S`` letters
+    just because of its Unicode uppercase mapping. Characters outside the
+    alphabet are not counted.
     """
     _require_text(text)
     alphabet = _require_alphabet(alphabet)
     counts = {letter: 0 for letter in alphabet}
-    for ch in text.upper():
+    lower_to_upper = {letter.lower(): letter for letter in alphabet}
+    for ch in text:
         if ch in counts:
             counts[ch] += 1
+            continue
+        letter = lower_to_upper.get(ch)
+        if letter is not None:
+            counts[letter] += 1
     return counts
 
 
