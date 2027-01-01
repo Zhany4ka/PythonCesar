@@ -108,7 +108,8 @@ class CustomAlphabetAnalysisTests(unittest.TestCase):
         self.assertEqual(payload["language"], "CUSTOM")
         self.assertEqual(payload["alphabet"], "ABCDEF")
         # Without a custom frequency table every shift scores the same, so the
-        # stable sort keeps shift 0 first.
+        # ranking carries no information; for this input the stable order keeps
+        # shift 0 first.
         self.assertEqual(payload["shift"], 0)
 
     def test_builtin_payloads_still_report_the_canonical_language(self):

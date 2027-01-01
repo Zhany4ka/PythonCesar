@@ -96,8 +96,8 @@ class AutoDecryptTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), ENGLISH_SAMPLE)
 
     def test_auto_with_custom_alphabet_falls_back_to_shift_zero(self):
-        # Without a custom frequency table all shifts score the same and the
-        # stable sort keeps the lowest shift first.
+        # Without a custom frequency table all shifts are mathematically equal;
+        # for this input the stable ranking keeps shift 0 first.
         code, out, _ = run_cli(["decrypt", "bcde", "--alphabet", "ABCDEF", "--auto", "--json"])
         payload = json.loads(out)
         self.assertEqual(code, 0)
