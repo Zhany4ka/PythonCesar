@@ -10,7 +10,7 @@ from .alphabets import (
     normalize_language,
     resolve_alphabet,
 )
-from .cipher import CaesarCipher
+from .cipher import CaesarCipher, decrypt, encrypt, rot13
 
 __version__ = "1.0.0"
 
@@ -23,6 +23,9 @@ __all__ = [
     "LANGUAGE_ALIASES",
     "CaesarCipher",
     "__version__",
+    "decrypt",
+    "encrypt",
     "normalize_language",
     "resolve_alphabet",
+    "rot13",
 ]

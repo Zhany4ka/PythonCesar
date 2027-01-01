@@ -88,3 +88,22 @@ class CaesarCipher:
         """Return ``(shift, candidate)`` for every possible shift."""
         self._validate_message(cipher)
         return [(s, self.decrypt(cipher, s)) for s in range(self.n)]
+
+
+def encrypt(message: str, shift: int, lang: str = "RU") -> str:
+    """Encrypt *message* with the cipher selected by *lang*."""
+    return CaesarCipher(lang).encrypt(message, shift)
+
+
+def decrypt(message: str, shift: int, lang: str = "RU") -> str:
+    """Decrypt *message* with the cipher selected by *lang*."""
+    return CaesarCipher(lang).decrypt(message, shift)
+
+
+def rot13(message: str) -> str:
+    """Apply ROT13 to Latin letters; other characters are unchanged.
+
+    ROT13 is its own inverse and only affects the 26 letters of the English
+    alphabet.
+    """
+    return CaesarCipher("EU").encrypt(message, 13)
