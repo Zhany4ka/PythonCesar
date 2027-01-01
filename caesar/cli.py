@@ -14,6 +14,7 @@ from typing import TextIO
 from . import __version__
 from .alphabets import normalize_language
 from .cipher import CaesarCipher
+from .scoring import rank_candidates
 
 
 class CliError(Exception):
@@ -104,6 +105,26 @@ def build_parser() -> argparse.ArgumentParser:
         )
         _add_common_options(command)
 
+    brute = subparsers.add_parser(
+        "brute", help="Show every possible decryption of a ciphertext."
+    )
+    brute.add_argument(
+        "text",
+        nargs="?",
+        help="Ciphertext to analyze; omit it or pass '-' to read standard input.",
+    )
+    _add_common_options(brute)
+
+    detect = subparsers.add_parser(
+        "detect", help="Guess the shift using frequency analysis."
+    )
+    detect.add_argument(
+        "text",
+        nargs="?",
+        help="Ciphertext to analyze; omit it or pass '-' to read standard input.",
+    )
+    _add_common_options(detect)
+
     return parser
 
 
@@ -172,6 +193,50 @@ def _write_output(text: str, output_file: str | None, stdout: TextIO) -> None:
 def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     text = _read_text(args, stdin)
     cipher = CaesarCipher(args.lang)
+    if args.command == "brute":
+        ranked = rank_candidates(cipher, text)
+        ordered = sorted(ranked, key=lambda item: item[0])
+        if args.json:
+            payload = {
+                "command": "brute",
+                "language": args.lang,
+                "candidates": [
+                    {"shift": shift, "score": score, "text": candidate}
+                    for shift, candidate, score in ordered
+                ],
+            }
+            _write_output(
+                json.dumps(payload, ensure_ascii=False) + "\n",
+                args.output_file,
+                stdout,
+            )
+        else:
+            output = "".join(
+                f"{shift:2d}: {candidate}\n" for shift, candidate, _ in ordered
+            )
+            _write_output(output, args.output_file, stdout)
+        return 0
+
+    if args.command == "detect":
+        shift, plaintext, score = rank_candidates(cipher, text)[0]
+        if args.json:
+            payload = {
+                "command": "detect",
+                "language": args.lang,
+                "shift": shift,
+                "score": score,
+                "text": plaintext,
+            }
+            _write_output(
+                json.dumps(payload, ensure_ascii=False) + "\n",
+                args.output_file,
+                stdout,
+            )
+        else:
+            output = f"shift: {shift}\nscore: {score:.3f}\ntext: {plaintext}\n"
+            _write_output(output, args.output_file, stdout)
+        return 0
+
     if args.command == "encrypt":
         result = cipher.encrypt(text, args.shift)
     else:
