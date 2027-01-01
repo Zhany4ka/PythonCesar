@@ -11,6 +11,11 @@ class CaesarCipher:
     Characters that are not part of the alphabet (digits, punctuation,
     whitespace, letters of other scripts) are copied unchanged. The shift can
     be any integer; it is reduced modulo the alphabet size.
+
+    Only the alphabet's own upper- and lower-case forms are shifted. Letters
+    from other scripts that merely share a Unicode uppercase mapping with an
+    alphabet letter, such as the dotless ``ı`` or the long ``ſ``, are treated
+    as foreign characters and copied unchanged.
     """
 
     def __init__(self, lang: str = "RU", *, alphabet: str | None = None) -> None:
@@ -22,6 +27,10 @@ class CaesarCipher:
             self.alphabet = self._validate_alphabet(alphabet)
         self.n = len(self.alphabet)
         self._index = {letter: index for index, letter in enumerate(self.alphabet)}
+        #: Lookup for the canonical lower-case form of every alphabet letter.
+        self._lower_index = {
+            letter.lower(): index for index, letter in enumerate(self.alphabet)
+        }
 
     @staticmethod
     def _validate_alphabet(alphabet: str) -> str:
@@ -52,11 +61,13 @@ class CaesarCipher:
             raise TypeError(f"shift must be an integer, got {type(shift).__name__}")
 
     def _transform_char(self, ch: str, shift: int) -> str:
-        index = self._index.get(ch.upper())
+        index = self._index.get(ch)
+        if index is not None:
+            return self.alphabet[(index + shift) % self.n]
+        index = self._lower_index.get(ch)
         if index is None:
             return ch
-        new_char = self.alphabet[(index + shift) % self.n]
-        return new_char.lower() if ch.islower() else new_char
+        return self.alphabet[(index + shift) % self.n].lower()
 
     def transform(self, message: str, shift: int) -> str:
         """Move every letter of *message* *shift* positions forward.
