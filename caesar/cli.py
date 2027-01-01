@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import stat
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -343,6 +344,31 @@ def _read_text(args: argparse.Namespace, stdin: TextIO) -> str:
     return _read_stdin(stdin)
 
 
+def _default_output_mode() -> int:
+    """Return the mode a regular file created by ``open`` would receive."""
+    current_umask = os.umask(0)
+    os.umask(current_umask)
+    return 0o666 & ~current_umask
+
+
+def _apply_output_mode(temp_name: str, target: Path) -> None:
+    """Give the replacement file the permissions it should have.
+
+    ``tempfile.mkstemp`` creates its file with mode ``0600``. Replacing an
+    existing output with it would silently drop the original permissions, and
+    a brand new output would ignore the process umask. The chmod is best
+    effort: failing to adjust permissions must not discard a written result.
+    """
+    try:
+        mode = stat.S_IMODE(target.stat().st_mode)
+    except OSError:
+        mode = _default_output_mode()
+    try:
+        os.chmod(temp_name, mode)
+    except OSError:
+        pass
+
+
 def _write_output(text: str, output_file: str | None, stdout: TextIO) -> None:
     if output_file is None or output_file == "-":
         stdout.write(text)
@@ -361,6 +387,7 @@ def _write_output(text: str, output_file: str | None, stdout: TextIO) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
             stream.write(text)
+        _apply_output_mode(temp_name, target)
         os.replace(temp_name, target)
     except BaseException as error:
         try:

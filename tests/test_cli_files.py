@@ -1,8 +1,11 @@
 import io
 import json
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from caesar.cli import main
 
@@ -226,6 +229,76 @@ class FailedRunKeepsOutputTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(path.read_text(encoding="utf-8"), "HELLO WORLD")
+
+
+class OutputPermissionTests(unittest.TestCase):
+    def setUp(self):
+        self._tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tempdir.cleanup)
+        self.directory = Path(self._tempdir.name)
+
+    def run_encrypt_to(self, target):
+        return run_cli(
+            ["encrypt", "HELLO", "--shift", "3", "--lang", "en", "--output", str(target)]
+        )
+
+    def test_existing_output_mode_is_preserved(self):
+        target = self.directory / "out.txt"
+        target.write_text("old", encoding="utf-8")
+        previous_mode = stat.S_IMODE(target.stat().st_mode)
+
+        with mock.patch("caesar.cli.os.chmod", wraps=os.chmod) as chmod:
+            code, _, err = self.run_encrypt_to(target)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(target.read_text(encoding="utf-8"), "KHOOR")
+        self.assertEqual(chmod.call_count, 1)
+        self.assertEqual(chmod.call_args.args[1], previous_mode)
+
+    def test_new_output_uses_the_umask_derived_mode(self):
+        target = self.directory / "out.txt"
+
+        with mock.patch("caesar.cli._default_output_mode", return_value=0o640), \
+                mock.patch("caesar.cli.os.chmod", wraps=os.chmod) as chmod:
+            code, _, err = self.run_encrypt_to(target)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(target.read_text(encoding="utf-8"), "KHOOR")
+        self.assertEqual(chmod.call_count, 1)
+        self.assertEqual(chmod.call_args.args[1], 0o640)
+
+    def test_chmod_failure_does_not_discard_the_result(self):
+        target = self.directory / "out.txt"
+
+        with mock.patch("caesar.cli.os.chmod", side_effect=PermissionError("denied")):
+            code, _, err = self.run_encrypt_to(target)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(target.read_text(encoding="utf-8"), "KHOOR")
+        self.assertEqual(sorted(path.name for path in self.directory.iterdir()), ["out.txt"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits")
+    def test_new_file_follows_umask_on_posix(self):
+        target = self.directory / "fresh.txt"
+        previous_umask = os.umask(0o022)
+        try:
+            code, _, err = self.run_encrypt_to(target)
+        finally:
+            os.umask(previous_umask)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits")
+    def test_restrictive_existing_mode_survives_replacement(self):
+        target = self.directory / "private.txt"
+        target.write_text("old", encoding="utf-8")
+        os.chmod(target, 0o600)
+
+        code, _, err = self.run_encrypt_to(target)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
 
 if __name__ == "__main__":
