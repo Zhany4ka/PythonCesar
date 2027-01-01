@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TextIO
 
 from . import __version__
@@ -41,6 +44,20 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
         "--json",
         action="store_true",
         help="Emit a JSON object instead of plain text.",
+    )
+    parser.add_argument(
+        "-i",
+        "--input",
+        dest="input_file",
+        metavar="FILE",
+        help="Read text from FILE instead of positional TEXT or standard input. Use - for standard input.",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        dest="output_file",
+        metavar="FILE",
+        help="Write the result to FILE instead of standard output. Use - for standard output.",
     )
 
 
@@ -100,9 +117,56 @@ def _read_stdin(stdin: TextIO) -> str:
 
 
 def _read_text(args: argparse.Namespace, stdin: TextIO) -> str:
+    if args.input_file is not None and args.text is not None:
+        raise CliError("--input cannot be combined with positional TEXT", 2)
+    if args.input_file is not None and args.input_file != "-":
+        path = Path(args.input_file)
+        try:
+            raw = path.read_bytes()
+        except OSError as error:
+            raise CliError(
+                f"cannot read input file {args.input_file!r}: {error.strerror or error}"
+            ) from None
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise CliError(
+                f"input file {args.input_file!r} is not valid UTF-8: {error}"
+            ) from None
     if args.text is not None and args.text != "-":
         return args.text
     return _read_stdin(stdin)
+
+
+def _write_output(text: str, output_file: str | None, stdout: TextIO) -> None:
+    if output_file is None or output_file == "-":
+        stdout.write(text)
+        stdout.flush()
+        return
+    target = Path(output_file)
+    directory = str(target.parent) if str(target.parent) else "."
+    try:
+        handle, temp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=directory
+        )
+    except OSError as error:
+        raise CliError(
+            f"cannot write output file {output_file!r}: {error.strerror or error}"
+        ) from None
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+        os.replace(temp_name, target)
+    except BaseException as error:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        if isinstance(error, OSError):
+            raise CliError(
+                f"cannot write output file {output_file!r}: {error.strerror or error}"
+            ) from None
+        raise
 
 
 def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
@@ -120,10 +184,11 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
             "shift": args.shift % cipher.n,
             "text": result,
         }
-        stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        _write_output(
+            json.dumps(payload, ensure_ascii=False) + "\n", args.output_file, stdout
+        )
     else:
-        stdout.write(result)
-    stdout.flush()
+        _write_output(result, args.output_file, stdout)
     return 0
 
 
